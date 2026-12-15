@@ -187,7 +187,7 @@ function menu(p = "Home") {
     factions[cfg.team] +
     "</h3>" +
     gear[kit()[0]].name +
-    "</aside><footer><b>●</b> Local session<i></i>Team deathmatch &nbsp; // &nbsp; Freight 07 &nbsp; &nbsp; <b>V 0.1.1</b></footer>";
+    "</aside><footer><b>●</b> Local session<i></i>Team deathmatch &nbsp; // &nbsp; Freight 07 &nbsp; &nbsp; <b>V 0.2.0</b></footer>";
 }
 function settings() {
   return (
@@ -241,17 +241,118 @@ function grit(c, w, h, n) {
   }
 }
 const ground = texture(512, 512, (c, w, h) => {
-  c.fillStyle = "#8a847a";
+  c.fillStyle = "#827f78";
   c.fillRect(0, 0, w, h);
   for (let i = 0; i < 1200; i++) {
     c.fillStyle = "#352f2606";
     c.fillRect(rand() * w, rand() * h, rand() * 90, rand() * 40);
   }
   grit(c, w, h, 60000);
+  for (let k = 0; k < 17; k++) {
+    let x = rand() * w,
+      y = rand() * h;
+    c.strokeStyle = "#201d1a40";
+    c.lineWidth = 0.8;
+    c.beginPath();
+    c.moveTo(x, y);
+    for (let j = 0; j < 15; j++) {
+      x += rand() * 13 - 5;
+      y += rand() * 10 - 2;
+      c.lineTo(x, y);
+    }
+    c.stroke();
+  }
+  for (let k of [12, 500])
+    for (let j of [12, 500]) {
+      c.fillStyle = "#33292066";
+      c.beginPath();
+      c.arc(k, j, 3, 0, pi * 2);
+      c.fill();
+    }
   c.strokeStyle = "#25231e88";
   c.strokeRect(0, 0, w, h);
 });
 ground.repeat.set(24, 24);
+function grime(c, w, h) {
+  const g = c.createLinearGradient(0, 0, 0, h);
+  for (const [v, col] of [
+    [0, "#090e18a0"],
+    [0.09, "#21150d1a"],
+    [0.35, "#33281a00"],
+    [0.82, "#130c091c"],
+    [1, "#150d09ae"],
+  ])
+    g.addColorStop(v, col);
+  c.fillStyle = g;
+  c.fillRect(0, 0, w, h);
+  for (let i = 0; i < 750; i++) {
+    c.fillStyle = rand() > 0.48 ? "#38221367" : "#fff7e351";
+    c.fillRect(
+      rand() * w,
+      (rand() > 0.5 ? 0 : h) + (rand() - 0.5) ** 5 * h * 6,
+      rand() * 12,
+      rand() * 4,
+    );
+  }
+}
+const wood = texture(512, 512, (c, w, h) => {
+  c.fillStyle = "#bf9264";
+  c.fillRect(0, 0, w, h);
+  for (let k = 0; k < 8; k++) {
+    c.fillStyle = k % 2 ? "#67462d57" : "#f5d3a337";
+    c.fillRect(0, k * 64, w, 64);
+    c.fillStyle = "#36231ac5";
+    c.fillRect(0, k * 64, w, 3);
+    c.fillStyle = "#ffe5b696";
+    c.fillRect(0, k * 64 + 3, w, 2);
+    for (let x of [53, 459]) {
+      c.fillStyle = "#332514";
+      c.beginPath();
+      c.arc(x, k * 64 + 32, 3, 0, pi * 2);
+      c.fill();
+    }
+  }
+  for (let j = 0; j < 2400; j++) {
+    c.fillStyle = rand() > 0.52 ? "#241a111d" : "#f6dfb61c";
+    c.fillRect(rand() * w, rand() * h, rand() * 145, rand() * 3);
+  }
+  c.fillStyle = "#241c17ac";
+  c.font = "bold 41px monospace";
+  c.fillText("↑↑  07", 65, 410);
+  c.fillStyle = "#e4dcc4";
+  c.fillRect(290, 80, 120, 59);
+  c.fillStyle = "#21262a";
+  for (let x = 299; x < 400; x += rand() * 6 + 2)
+    c.fillRect(x, 87, 1 + rand() * 3, 23);
+  c.font = "bold 14px monospace";
+  c.fillText("GFA  073-19", 300, 130);
+  grit(c, w, h, 18000);
+  grime(c, w, h);
+});
+const concrete = texture(1024, 256, (c, w, h) => {
+  c.fillStyle = "#b3b3ac";
+  c.fillRect(0, 0, w, h);
+  for (let k = 0; k < 10; k++) {
+    c.fillStyle = "#353633";
+    c.fillRect((k * w) / 10, 0, 2, h);
+    for (let j = 0; j < 4; j++)
+      for (let x of [12, 91]) c.fillRect(x + (k * w) / 10, 24 + j * 62, 3, 4);
+  }
+  c.fillStyle = "#4d5153";
+  c.fillRect(0, 191, w, 65);
+  c.fillStyle = "#ffa91e";
+  c.fillRect(0, 186, w, 5);
+  grit(c, w, h, 45000);
+  grime(c, w, h);
+});
+const stripes = texture(256, 64, (c, w, h) => {
+  c.fillStyle = "#232321";
+  c.fillRect(0, 0, w, h);
+  c.fillStyle = "#ffc149";
+  c.transform(1, 0, -0.6, 1, 0, 0);
+  for (let i = 0; i < 330; i += 64) c.fillRect(i, 0, 32, h);
+  grit(c, w, h, 3200);
+});
 const metal = texture(1024, 256, (c, w, h) => {
   c.fillStyle = "#ededed";
   c.fillRect(0, 0, w, h);
@@ -270,12 +371,27 @@ const metal = texture(1024, 256, (c, w, h) => {
     c.fillStyle = "#24170522";
     c.fillRect(rand() * w, 0, rand() * 6, rand() ** 4 * 160);
   }
+  c.fillStyle = "#2e333670";
+  c.fillRect(37, 60, 437, 98);
   c.fillStyle = "white";
   c.font = "italic bold 72px Arial";
   c.fillText("MERIDIAN", 60, 132);
   c.font = "bold 17px monospace";
   c.fillText("MCPU 001275  4", 832, 43);
+  c.font = "bold 14px monospace";
+  for (const [i, line] of [
+    "45G1   /   07",
+    "PORT MERIDIAN",
+    "FREIGHT   DIV",
+  ].entries())
+    c.fillText(line, 832, 68 + i * 18);
+  c.fillStyle = "#20201cd0";
+  c.fillRect(832, 157, 104, 44);
+  c.fillStyle = "#fff";
+  c.fillText("CAUTION", 843, 175);
+  c.fillText("HIGH CUBE", 843, 192);
   grit(c, w, h, 21000);
+  grime(c, w, h);
 });
 const sky = texture(2048, 1024, (c, w, h) => {
   let g = c.createLinearGradient(0, 130, 0, 540);
@@ -337,13 +453,13 @@ function batch(root) {
     root.add(o);
   }
 }
-const sun = new T.DirectionalLight(0xffe1b1, 2.6),
+const sun = new T.DirectionalLight(0xffe1b1, 3.05),
   rim = new T.DirectionalLight(0xffbd6c, 4);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
 sun.shadow.normalBias = 0.019;
 sun.shadow.bias = -0.00015;
-scene.add(sun, new T.HemisphereLight(0xe0efff, 0xbfa58c, 1.55), rim);
+scene.add(sun, new T.HemisphereLight(0xd3e7ff, 0xc4a994, 1.62), rim);
 rim.position.set(3, 2, -4);
 const dome = new T.Mesh(
   new T.SphereGeometry(180, 32, 24),
@@ -361,7 +477,7 @@ function lighting(game) {
     far: 120,
   });
   sun.shadow.camera.updateProjectionMatrix();
-  sun.position.set(-24, game ? 39 : 22, 21);
+  sun.position.set(-24, game ? 29 : 22, 21);
   rim.intensity = game ? 0.5 : 4;
   scene.fog.density = game ? 0.012 : 0.047;
   yard.visible = game;
@@ -375,7 +491,16 @@ function container(root, x, z, turn, col, y = 0) {
   g.rotation.y = turn ? pi / 2 : 0;
   box(g, 0, 1.5, 0, 8, 3, 3, colors[col], metal);
   for (let s of [-1, 1]) {
-    box(g, 4 * s, 1.5, 0, 0.03, 2.92, 2.98, colors[col]);
+    box(g, 4 * s, 1.5, 0, 0.03, 2.92, 2.98, colors[col], concrete);
+    for (let f of [-1, 1]) {
+      box(g, 3.96 * s, 1.5, 1.47 * f, 0.12, 3, 0.11, 0x394044);
+      for (let y of [0.11, 2.89]) {
+        box(g, 3.92 * s, y, 1.46 * f, 0.19, 0.2, 0.14, 0x565856);
+        box(g, 3.41 * s, y, 1.51 * f, 0.77, 0.14, 0.026, 0xffffff, stripes);
+      }
+      for (let y of [0.36, 1.49, 2.63])
+        box(g, 4.024 * s, y, f * 0.76, 0.062, 0.065, 1.43, colors[col]);
+    }
     for (let j of [-1.35, -0.25, 0.25, 1.35]) {
       box(g, s * 4.04, 1.5, j, 0.08, 2.9, 0.066, 0xb5b2a3);
       box(g, s * 4.07, 1, j, 0.09, 0.1, 0.33, 0x414448);
@@ -384,13 +509,23 @@ function container(root, x, z, turn, col, y = 0) {
   for (let m of [...g.children]) root.attach(m);
   root.remove(g);
 }
-function obstacle(x, z, w, d, h, c) {
+function obstacle(x, z, w, d, h) {
   blocks.push({ x, z, w: w / 2, d: d / 2, h });
-  box(yard, x, h / 2, z, w, h, d, c);
+  box(
+    yard,
+    x,
+    h / 2,
+    z,
+    w,
+    h,
+    d,
+    h === 1.25 ? 0xffffff : 0xacaeaf,
+    h === 1.25 ? wood : concrete,
+  );
 }
 for (let s of [-1, 1]) {
-  obstacle(18.5 * s, 0, 1, 50, 5, 0x767770);
-  obstacle(0, 25.5 * s, 38, 1, 5, 0x767770);
+  obstacle(18.5 * s, 0, 1, 50, 5);
+  obstacle(0, 25.5 * s, 38, 1, 5);
   for (let [a, b, r, c, stack] of [
     [0, 17, 0, 1, 1],
     [-12, 16, 1, 0],
@@ -416,7 +551,7 @@ for (let s of [-1, 1]) {
   ]) {
     let x = a * s,
       z = b * s;
-    obstacle(x, z, 2, 2, 1.25, 0x946b43);
+    obstacle(x, z, 2, 2, 1.25);
     for (let k of [-0.78, 0.78])
       box(yard, x + k, 0.63, z, 0.14, 1.3, 2.06, 0x393c39);
   }
@@ -439,7 +574,7 @@ for (let root of [base, yard]) {
   for (let side of [-1, 1]) {
     let x = side * (home ? 9 : 24),
       z = home ? -13 : side * 17;
-    box(root, x, 3, z, 10, 6, 12, 0x535f60, metal);
+    box(root, x, 3, z, 10, 6, 12, 0x626d70, concrete);
     box(root, x, 6, z, 11, 0.35, 13, 0x32383a);
     for (let i = -4; i <= 4; i++)
       box(root, x + i, 4.7, z + 6.02, 0.84, 1.1, 0.1, 0x192935);
@@ -474,6 +609,37 @@ for (let root of [base, yard]) {
       );
     box(root, x + 6, 10, z, 0.06, 8, 0.06, 0x363b39);
     box(root, x + 6, 6, z, 1, 0.35, 0.4, 0x363b39);
+    box(root, x + 6, 6.04, z, 0.94, 0.24, 0.43, 0xffffff, stripes);
+    box(root, x + 1.8, 13.2, z, 2.25, 1.32, 1.5, 0xd28941);
+    box(root, x + 1.8, 13.39, z, 2.32, 0.65, 1.54, 0x2e424d);
+    for (const side of [-1, 1]) {
+      box(
+        root,
+        x + side * 5,
+        15.81,
+        z,
+        10.4,
+        0.058,
+        0.06,
+        0x49403c,
+        null,
+        -side * 0.24,
+      );
+      for (let j = 0; j < 5; j++)
+        box(
+          root,
+          x,
+          1.45 + j * 2.7,
+          z,
+          0.15,
+          3.45,
+          0.14,
+          0xa44f28,
+          null,
+          j % 2 ? 0.65 : -0.65,
+        );
+    }
+    box(root, x, 15.5, z, 0.37, 3.13, 0.39, 0xb55a2d);
   }
 }
 for (let i = 0; i < 2; i++) container(base, -6, -5, 0, i, i * 3);
@@ -483,9 +649,32 @@ for (let s of [-1, 1]) box(base, s * 1.64, 0.006, 0, 0.075, 0.01, 22, 0xeaa342);
 for (let b of blocks)
   if (b.h === 1.25) {
     for (let y of [0.08, 1.17])
-      box(yard, b.x, y, b.z, 2.08, 0.14, 2.09, 0x59402c);
+      box(yard, b.x, y, b.z, 2.08, 0.14, 2.09, 0x956e4c);
     for (let s of [-1, 1]) {
       box(yard, b.x + s * 0.96, 0.62, b.z, 0.16, 1.16, 2.08, 0x735237);
+      for (let f of [-1, 1])
+        for (let y of [0.09, 1.17]) {
+          box(
+            yard,
+            b.x + 0.927 * f,
+            y,
+            b.z + s * 1.05,
+            0.242,
+            0.146,
+            0.033,
+            0x3b4141,
+          );
+          box(
+            yard,
+            b.x + 0.91 * f,
+            y,
+            b.z + s * 1.07,
+            0.032,
+            0.032,
+            0.019,
+            0xc4b39f,
+          );
+        }
       box(
         yard,
         b.x,
@@ -528,6 +717,61 @@ const shadowGeo = new T.PlaneGeometry(1.32, 0.87),
     transparent: true,
     depthWrite: false,
   });
+// A single baked contact layer ties the stacks to the concrete even on Low.
+const contactMap = texture(1024, 1024, (c, w, h) => {
+  c.translate(w / 2, h / 2);
+  c.scale(w / 40, h / 54);
+  c.fillStyle = "#100e0c";
+  c.shadowColor = "#100e0c";
+  c.shadowBlur = 24;
+  for (const b of blocks) c.fillRect(b.x - b.w, b.z - b.d, b.w * 2, b.d * 2);
+  c.shadowBlur = 7;
+  for (const b of blocks) c.fillRect(b.x - b.w, b.z - b.d, b.w * 2, b.d * 2);
+});
+const contact = new T.Mesh(
+  new T.PlaneGeometry(40, 54),
+  new T.MeshBasicMaterial({
+    map: contactMap,
+    transparent: true,
+    opacity: 0.66,
+    depthWrite: false,
+  }),
+);
+contact.rotation.x = -pi / 2;
+contact.position.y = 0.005;
+yard.add(contact);
+for (let s of [-1, 1]) {
+  for (let j = -6; j <= 6; j++) {
+    box(yard, s * 18, 2.53, j * 4, 0.23, 5.14, 0.26, 0x4c5457);
+    box(yard, j * 2.94, 2.53, s * 25, 0.2, 5.14, 0.2, 0x4c5457);
+  }
+  const panel = texture(768, 192, (c, w, h) => {
+    c.fillStyle = "#18252b";
+    c.fillRect(0, 0, w, h);
+    c.fillStyle = "#ffbc3b";
+    c.fillRect(0, 0, 190, h);
+    c.fillStyle = "#202628";
+    c.font = "bold 125px Arial";
+    c.fillText(s > 0 ? "01" : "02", 23, 140);
+    c.fillStyle = "#fff7e1";
+    c.font = "bold 70px Arial";
+    c.fillText("FREIGHT  07", 229, 104);
+    c.fillStyle = "#ffbc3b";
+    c.font = "bold 26px monospace";
+    c.fillText(
+      s > 0 ? "SOUTH GATE   //   MERIDIAN" : "NORTH GATE   //   MERIDIAN",
+      234,
+      150,
+    );
+    grit(c, w, h, 10000);
+    grime(c, w, h);
+  });
+  box(yard, 0, 3.62, s * 24.77, 8, 2, 0.11, 0xffffff, panel);
+  for (let j of [-1, 1]) {
+    box(yard, j * 10, 0.014, s * 20.4, 6.5, 0.01, 0.086, 0xffb83c);
+    box(yard, j * 13.25, 0.014, s * 21.92, 0.085, 0.01, 3.1, 0xffb83c);
+  }
+}
 batch(yard);
 batch(base);
 let dust = new T.Points(
@@ -643,8 +887,125 @@ view.add(rig, spark, new T.HemisphereLight(0xf1efff, 0xbcb2a5, 1.8));
 let keyLight = new T.DirectionalLight(0xffe6ca, 2.1);
 keyLight.position.set(-1, 3, 1);
 view.add(keyLight);
+// Two small tiling textures shared across the entire cast and first-person view.
+const finishMap = texture(512, 512, (c, w, h) => {
+  c.fillStyle = "#c6c6c6";
+  c.fillRect(0, 0, w, h);
+  for (let i = 0; i < 480; i++) {
+    c.fillStyle = i % 2 ? "#080d1410" : "#fff1";
+    c.fillRect(rand() * w, rand() * h, rand() * 94, rand() * 6);
+  }
+  for (let i = 0; i < 1550; i++) {
+    let x = rand() * w,
+      y = rand() * h;
+    c.strokeStyle = i % 3 ? "#10192144" : "#ffffffa8";
+    c.lineWidth = rand() * 0.9;
+    c.beginPath();
+    c.moveTo(x, y);
+    c.lineTo(x + rand() ** 4 * 30, y + rand() * 7 - 3);
+    c.stroke();
+  }
+  grit(c, w, h, 46000);
+});
+const fabricMap = texture(512, 512, (c, w, h) => {
+  c.fillStyle = "#bababa";
+  c.fillRect(0, 0, w, h);
+  for (let i = 0; i < 190; i++) {
+    let x = rand() * w,
+      y = rand() * h;
+    c.fillStyle = ["#16161675", "#fff7", "#5f5f5fa6", "#3636367f"][i % 4];
+    c.beginPath();
+    for (let k = 0; k < 16; k++) {
+      let u = Math.round(x / 6) * 6,
+        v = Math.round(y / 6) * 6;
+      for (let dx of [0, -512, 512])
+        for (let dy of [0, -512, 512]) c.rect(u + dx, v + dy, 15, 10);
+      x += (rand() - 0.48) * 26;
+      y += (rand() - 0.5) * 17;
+    }
+    c.fill();
+  }
+  grit(c, w, h, 48000);
+});
+const unitMaterial = new T.MeshStandardMaterial({
+  vertexColors: true,
+  roughness: 0.74,
+});
+unitMaterial.onBeforeCompile = (shader) => {
+  shader.uniforms.wearTex = { value: finishMap };
+  shader.uniforms.weaveTex = { value: fabricMap };
+  const shared = "varying vec3 localPoint; varying vec2 finishStyle;\n";
+  shader.vertexShader =
+    shared +
+    "attribute vec2 surface;\n" +
+    shader.vertexShader.replace(
+      "#include <begin_vertex>",
+      "#include <begin_vertex>\n localPoint=position; finishStyle=surface;",
+    );
+  shader.fragmentShader =
+    shared +
+    "uniform sampler2D wearTex; uniform sampler2D weaveTex;\n" +
+    shader.fragmentShader
+      .replace(
+        "#include <color_fragment>",
+        `
+    #include <color_fragment>
+    vec2 detailUV=localPoint.xy+localPoint.z*vec2(.63,-.87);
+    float fleck=texture2D(wearTex,detailUV*4.).r;
+    float camo=texture2D(weaveTex,detailUV*1.85).r;
+    float enamel=step(.5,finishStyle.x)*(1.-step(1.5,finishStyle.x));
+    float lens=step(2.5,finishStyle.x);
+    float pattern=step(1.5,finishStyle.x)*(1.-lens);
+    diffuseColor.rgb*=mix(.69+.56*fleck,.52+1.23*camo,pattern);
+    diffuseColor.rgb+=enamel*(finishStyle.y*.045+max(fleck-.72,0.)*.12);
+    float heightBand=localPoint.y-1.70-abs(localPoint.x)*.10;
+    float horizon=smoothstep(-.007,.004,heightBand);
+    float glint=exp(-abs(heightBand-.003)*460.);
+    diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*(.28+1.6*horizon)+vec3(.45,.38,.25)*glint,lens);
+    `,
+      )
+      .replace(
+        "#include <roughnessmap_fragment>",
+        `
+    #include <roughnessmap_fragment>
+    roughnessFactor=mix(.82,.50+.12*fleck,enamel);
+    roughnessFactor=mix(roughnessFactor,.22,lens);
+    `,
+      );
+};
+const labels = gear.slice(0, 6).map(({ name }, i) => {
+  const map = texture(512, 128, (c, w, h) => {
+    c.fillStyle = "#171e22";
+    c.fillRect(0, 0, w, h);
+    c.fillStyle = [
+      "#f0bc64",
+      "#fa9656",
+      "#86dccc",
+      "#ffc14a",
+      "#dfc188",
+      "#f49570",
+    ][i];
+    c.fillRect(27, 26, 12, 76);
+    c.font = "bold 50px Arial";
+    c.fillText(name.toUpperCase(), 61, 65);
+    c.fillStyle = "#a8b0ae";
+    c.font = "bold 24px monospace";
+    c.fillText("GFA   /   SERIES   0" + (i + 1), 63, 101);
+    for (let x = 383; x < 483; x += 4 + rand() * 8)
+      c.fillRect(x, 32, 2 + rand() * 4, 66);
+    grit(c, w, h, 2300);
+  });
+  const plate = new T.Mesh(
+    new T.PlaneGeometry(i < 4 ? 0.065 : 0.051, i < 4 ? 0.016 : 0.013),
+    new T.MeshStandardMaterial({ map, roughness: 0.59 }),
+  );
+  plate.rotation.y = -pi / 2;
+  plate.position.set(i < 4 ? -0.0767 : -0.0252, i < 4 ? 0.069 : 0.011, 0);
+  return plate;
+});
 function prep(root) {
   for (let obj of root.children) {
+    const prop = gear.slice(0, 6).some((g) => g.name === obj.name);
     let chunks = [];
     obj.updateMatrixWorld(true);
     obj.traverse((o) => {
@@ -655,18 +1016,44 @@ function prep(root) {
         let n = g.attributes.position.count,
           col = new Float32Array(n * 3);
         let tint = new T.Color("#" + o.material.name);
-        for (let j = 0; j < n; j++) tint.toArray(col, 3 * j);
+        const surface = new Float32Array(n * 2),
+          normal = g.attributes.normal;
+        const style = prop
+          ? 1
+          : ["97896C", "58677B", "635F50"].includes(o.material.name)
+            ? 2
+            : ["BD6321", "477B93"].includes(o.material.name)
+              ? 3
+              : 0;
+        for (let j = 0; j < n; j++) {
+          const facing = Math.max(
+            Math.abs(normal.getX(j)),
+            Math.abs(normal.getY(j)),
+            Math.abs(normal.getZ(j)),
+          );
+          surface[j * 2] = style;
+          surface[j * 2 + 1] = facing < 0.93 ? 1 : 0;
+          tint.toArray(col, 3 * j);
+        }
+        g.setAttribute("surface", new T.BufferAttribute(surface, 2));
         g.setAttribute("color", new T.BufferAttribute(col, 3));
         chunks.push(g);
       }
     });
-    let mesh = new T.Mesh(
-      mergeGeometries(chunks),
-      new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.73 }),
-    );
+    let mesh = new T.Mesh(mergeGeometries(chunks), unitMaterial);
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.geometry.computeBoundingBox();
     models[obj.name] = mesh;
+    // Cache both sleeve palettes once. Gloves keep their neutral colors.
+    if (obj.name.startsWith("Hand")) {
+      const variant = mesh.clone();
+      variant.geometry = mesh.geometry.clone();
+      const { color, surface } = variant.geometry.attributes;
+      const cloth = new T.Color(0x58677b);
+      for (let j = 0; j < color.count; j++)
+        if (surface.getX(j) === 2) color.setXYZ(j, cloth.r, cloth.g, cloth.b);
+      models["Volk" + obj.name] = variant;
+    }
   }
 }
 let slot = 0,
@@ -684,13 +1071,14 @@ function equip(s) {
   reload = 0;
   rig.clear();
   let m = models[gun().name].clone();
+  m.add(labels[kit()[slot]]);
   m.rotation.y = pi / 2;
   rig.add(m);
   for (let l of ["L", "R"]) {
-    let h = models["Hand" + l].clone();
+    let h = models[(cfg.team ? "VolkHand" : "Hand") + l].clone();
     h.position.set(
       l === "L" ? -0.03 : 0.015,
-      l === "L" ? -0.014 : 0,
+      l === "L" ? -0.014 : slot ? -0.046 : 0,
       l === "L" ? (slot ? -0.065 : -0.246) : 0.012,
     );
     rig.add(h);
@@ -1713,7 +2101,7 @@ function frame(ms) {
   requestAnimationFrame(frame);
 }
 new GLTFLoader().load(
-  window.embeddedModel || "assets/unit.glb?v=011",
+  window.embeddedModel || "assets/unit.glb?v=020",
   (g) => {
     prep(g.scene);
     menu();
