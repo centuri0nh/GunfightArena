@@ -1,4 +1,5 @@
 import * as T from "three";
+import { createSound } from "./audio.js";
 import { buildDepot } from "./frostline.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -20,6 +21,11 @@ const cfg = {
   fov: 78,
   sens: 40,
   vol: 48,
+  effects: 85,
+  cues: 76,
+  ambience: 65,
+  music: 45,
+  motion: 72,
   quality: 1,
   slot: 0,
   xp: 0,
@@ -69,7 +75,29 @@ const icon = (i) =>
   '<svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="' +
   icons[i] +
   '"/></svg>';
-let actions = [];
+let actions = [],
+  audioTab = false;
+const mix = createSound(cfg);
+ui.addEventListener("pointerdown", mix.unlock);
+ui.addEventListener("change", (e) => {
+  const k = e.target.id;
+  if (k === "effects") mix.play(cfg.map ? "snow" : "deck");
+  if (k === "cues" || k === "vol") mix.cue("click");
+});
+function spatial(name, a, gain = 1, pitch = 1) {
+  const d = distance(a, player);
+  if (d > 40) return;
+  const pan =
+    ((a.x - player.x) * Math.cos(yaw) + (a.z - player.z) * Math.sin(yaw)) /
+    Math.max(d, 1);
+  mix.play(name, {
+    pan: pan * 0.9,
+    distance: d,
+    blocked: d > 2 && !clear(origin(player), center(a)),
+    gain,
+    pitch,
+  });
+}
 function button(title, fn, cl = "") {
   return (
     '<button class="' +
@@ -86,7 +114,8 @@ function button(title, fn, cl = "") {
 ui.onclick = (e) => {
   let b = e.target.closest("button");
   if (b) {
-    sound("click");
+    mix.unlock();
+    mix.cue("click");
     actions[b.dataset.n]?.();
   }
 };
@@ -95,7 +124,7 @@ ui.oninput = (e) => {
     k = t.id;
   cfg[k] = +t.value;
   save();
-  if (master) master.gain.value = cfg.vol * 0.006;
+  mix.mix();
   if (t.type === "range") t.previousElementSibling.textContent = t.value;
   else menu(page);
   resize();
@@ -134,6 +163,17 @@ const slider = (label, k, a, b) =>
   cfg[k] +
   "></label>";
 function menu(p = "Home") {
+  if (p !== page) audioTab = false;
+  mix.setScene(
+    paused
+      ? "paused"
+      : finished
+        ? "results"
+        : p === "Play match"
+          ? "preview"
+          : "home",
+    cfg.map,
+  );
   page = p;
   actions = [];
   keys = {};
@@ -145,6 +185,7 @@ function menu(p = "Home") {
     lighting(true);
     for (const a of actors) if (a.model) a.model.visible = false;
     for (const m of beams) m.visible = false;
+    debris.visible = false;
     ring.visible = false;
   } else showHero();
   let body = "",
@@ -211,7 +252,7 @@ function menu(p = "Home") {
     gear[kit()[0]].name +
     "</aside><footer><b>●</b> Local session<i></i>" +
     matchTitle() +
-    " &nbsp; &nbsp; <b>V 0.3.0</b></footer>";
+    " &nbsp; &nbsp; <b>V 0.4.0</b></footer>";
   if (p === "Play match") {
     ui.querySelector("section").classList.add("setup");
     const panel = ui.querySelector("aside");
@@ -237,10 +278,39 @@ function menu(p = "Home") {
   }
 }
 function settings() {
+  const tabs =
+    "<div class=row>" +
+    ["Gameplay", "Audio"]
+      .map((title, i) =>
+        button(
+          title,
+          () => {
+            audioTab = !!i;
+            menu(page);
+          },
+          audioTab === !!i ? "on" : "",
+        ),
+      )
+      .join("") +
+    "</div>";
+  if (audioTab)
+    return (
+      tabs +
+      slider("Master", "vol", 0, 100) +
+      slider("Effects", "effects", 0, 100) +
+      slider("Game cues", "cues", 0, 100) +
+      slider("Ambience", "ambience", 0, 100) +
+      slider("Menu music", "music", 0, 100) +
+      button("Test stereo   ‹   Left  /  Right   ›", () => {
+        mix.play("deck", { pan: -1 });
+        setTimeout(() => mix.play("snow", { pan: 1 }), 390);
+      })
+    );
   return (
+    tabs +
     slider("Field of view", "fov", 58, 100) +
     slider("Mouse", "sens", 5, 100) +
-    slider("Volume", "vol", 0, 100) +
+    slider("Motion", "motion", 0, 100) +
     pick("Graphics", "quality", ["Low", "Medium", "High"]) +
     "<p>WASD move · Shift sprint · Space jump<br>C crouch · Z prone · 1 / 2 switch · R reload<br>Left fire · Right aim · Tab scores · Esc pause</p>"
   );
@@ -865,6 +935,26 @@ let yaw = 0,
   bob = 0,
   sprint = false,
   sprintBlend = 0;
+let stride = 0,
+  lean = 0,
+  settle = 0,
+  lookX = 0,
+  lookY = 0,
+  breath = 0;
+function surfaceAt(a) {
+  if (!cfg.map || a.y > 0) return "deck";
+  return Math.abs(Math.abs(a.x) - 6) < 1.45 ? "rail" : "snow";
+}
+function footstep(a, side) {
+  const pitch = side === 1 ? 0.957 : 1.045;
+  if (a === player)
+    mix.play(surfaceAt(a), {
+      gain: stance === 2 ? 0.17 : stance ? 0.36 : sprint ? 0.88 : 0.64,
+      pitch,
+      pan: side * 0.12,
+    });
+  else if (distance(a, player) < 17) spatial(surfaceAt(a), a, 0.63, pitch);
+}
 function walk(dt) {
   let a = player,
     x = +!!keys.KeyD - !!keys.KeyA,
@@ -888,7 +978,8 @@ function walk(dt) {
     if (keys.Space && !stance) {
       a.vy = 7.65;
       a.grounded = false;
-    } else if (x || z) bob += dt * speed * 2.6;
+      mix.play("cloth");
+    }
   }
   const oldX = a.x,
     oldZ = a.z;
@@ -904,12 +995,39 @@ function walk(dt) {
       floor = b.h;
   a.vy -= 21 * dt;
   a.y += a.vy * dt;
+  const airborne = !a.grounded;
   a.grounded = a.y <= floor && a.vy <= 0;
+  settle *= Math.exp(-dt * 11);
   if (a.grounded) {
+    if (airborne && a.vy < -2) {
+      settle = Math.min(1, -a.vy / 8);
+      mix.play("land", { gain: settle });
+      mix.play(surfaceAt({ ...a, y: floor }), {
+        gain: settle * 0.83,
+        pitch: 0.82,
+      });
+    }
     a.y = floor;
     a.vy = 0;
   }
-  cam.position.set(a.x, a.y + a.eye + Math.sin(bob) * 0.018 * (1 - ads), a.z);
+  const travel = Math.hypot(a.x - oldX, a.z - oldZ);
+  const moving = a.grounded && travel > 0.00001;
+  if (moving) {
+    const old = Math.floor(bob / pi);
+    bob += (pi * travel) / (sprint ? 1.73 : stance ? 0.94 : 1.42);
+    if (Math.floor(bob / pi) !== old) footstep(a, old % 2 ? 1 : -1);
+  }
+  stride = T.MathUtils.damp(
+    stride,
+    moving ? (sprint ? 1.32 : stance ? 0.51 : 1) : 0,
+    13,
+    dt,
+  );
+  lean = T.MathUtils.damp(lean, moving ? x : 0, 10, dt);
+  breath += dt * (sprint ? 3.5 : 1.94);
+  const bounce =
+    (-Math.cos(bob * 2) * stride * 0.014 - settle * 0.028) * cfg.motion * 0.01;
+  cam.position.set(a.x, a.y + a.eye + bounce * (1 - ads), a.z);
   cam.rotation.set(pitch, -yaw, 0, "YXZ");
   cam.fov = cfg.fov - ads * 21;
   cam.updateProjectionMatrix();
@@ -1126,6 +1244,8 @@ function equip(s) {
   slot = s;
   swap = 0.26;
   reload = 0;
+  flash = 0;
+  mix.play("draw", { pitch: slot ? 1.14 : 0.93, gain: 0.82 });
   rig.clear();
   let m = models[gun().name].clone();
   m.add(labels[kit()[slot]]);
@@ -1138,13 +1258,14 @@ function equip(s) {
       l === "L" ? -0.014 : slot ? -0.046 : 0,
       l === "L" ? (slot ? -0.065 : -0.246) : 0.012,
     );
+    h.userData.rest = h.position.clone();
     rig.add(h);
   }
 }
 function refill() {
   if (ammo[slot] < gun().cap && !reload && !swap) {
     reload = gun().reload * (kit()[2] === 7 ? 0.72 : 1);
-    sound("click");
+    mix.play("cloth");
   }
 }
 function hands(dt) {
@@ -1154,11 +1275,17 @@ function hands(dt) {
   swap = Math.max(0, swap - dt);
   flash -= dt;
   kick *= Math.exp(-dt * 18);
+  const duration = g.reload * (kit()[2] === 7 ? 0.72 : 1);
   if (reload) {
+    const prev = reload;
     reload = Math.max(0, reload - dt);
+    if (prev > duration * 0.78 && reload <= duration * 0.78)
+      mix.play("clack", { pitch: 0.82 });
+    if (prev > duration * 0.38 && reload <= duration * 0.38) mix.play("snap");
+    if (prev > duration * 0.19 && reload <= duration * 0.19)
+      mix.play("clack", { pitch: 1.28, gain: 0.66 });
     if (!reload) {
       ammo[slot] = g.cap;
-      sound("click");
     }
   }
   ads += ((keys.aim && !reload && !swap ? 1 : 0) - ads) * Math.min(1, dt * 16);
@@ -1170,7 +1297,7 @@ function hands(dt) {
       cool = Math.max(-dt, cool) + g.delay;
       flash = 0.05;
       kick = 0.065;
-      sound("fire");
+      mix.play("fire" + kit()[slot], { gain: 0.84 });
       let spread = (1 - ads) * (0.013 + (sprint ? 0.02 : 0)) + 0.0004;
       let dir = cam.getWorldDirection(V());
       dir.x += (rand() - 0.5) * spread;
@@ -1181,24 +1308,54 @@ function hands(dt) {
       if (slot) keys.fire = false;
     }
   }
-  let dip =
-    Math.sin((pi * reload) / (g.reload * (kit()[2] === 7 ? 0.72 : 1))) +
-    swap * 3;
+  const progress = 1 - reload / duration,
+    smooth = T.MathUtils.smoothstep;
+  const turn = smooth(progress, 0, 0.24) * (1 - smooth(progress, 0.69, 1));
+  const reach =
+    smooth(progress, 0.13, 0.38) * (1 - smooth(progress, 0.48, 0.675));
+  const draw = smooth(swap, 0, 0.26);
+  const hand = rig.children[1];
+  hand.position.copy(hand.userData.rest);
+  hand.position.y -= reach * 0.31;
+  hand.position.x -= reach * 0.066;
+  hand.position.z += reach * 0.11;
+  hand.rotation.set(reach * 0.62, reach * 0.19, -reach * 0.47);
+  const motion = cfg.motion * 0.01 * (1 - ads);
+  lookX *= Math.exp(-dt * 13);
+  lookY *= Math.exp(-dt * 13);
+  const swing = Math.sin(bob) * stride;
+  const lift = -Math.cos(bob * 2) * stride;
+  const drop = settle * 0.058 + clamp(a.vy * 0.004, -0.025, 0.028);
   rig.position.set(
-    (1 - ads) * (0.201 + 0.011 * Math.sin(bob * 0.5)),
+    (1 - ads) * 0.201 +
+      motion * (swing * 0.015 - lean * 0.013 - lookX * 0.28) -
+      turn * 0.055 +
+      draw * 0.06,
     -0.19 +
       ads * (slot ? 0.105 : 0.074) -
-      dip * 0.21 +
-      (1 - ads) * 0.009 * Math.cos(bob),
-    -(slot ? 0.47 : 0.38) + ads * 0.084 + kick * 0.47,
+      draw * 0.31 -
+      turn * 0.052 +
+      motion * (lift * 0.009 + Math.sin(breath) * 0.0035 - drop + lookY * 0.2),
+    -(slot ? 0.47 : 0.38) +
+      ads * 0.084 +
+      kick * 0.47 +
+      turn * 0.032 +
+      draw * 0.055,
   );
   rig.rotation.set(
-    kick - dip * 0.29 - sprintBlend * 0.32,
-    0.07 * (1 - ads),
-    dip * 0.67 - sprintBlend * 0.27,
+    kick -
+      draw * 0.37 +
+      turn * 0.18 -
+      sprintBlend * 0.32 +
+      motion * (lift * 0.011 - drop + lookY),
+    0.07 * (1 - ads) + motion * (lookX + swing * 0.015) - turn * 0.26,
+    turn * 0.69 -
+      draw * 0.5 -
+      sprintBlend * 0.27 +
+      motion * (lean * 0.094 + swing * 0.027),
   );
   spark.position.copy(tip(rig.children[0]));
-  spark.intensity = flash > 0 ? 0.52 : 0;
+  spark.intensity = Math.max(0, flash * 10.4);
   eyeCam.aspect = cam.aspect;
   eyeCam.updateProjectionMatrix();
 }
@@ -1277,27 +1434,100 @@ function attachArms(root, name, item, id) {
     for (const pose of arms) pose(blend);
   };
 }
+// Solve the knee position between the hip and planted ankle in torso space.
+function makeLeg(root, prefix, s) {
+  const [thigh, shin, boot] = ["", "Shin", "Boot"].map((suffix) =>
+    models[prefix + suffix].clone(),
+  );
+  root.add(thigh, shin, boot);
+  const hip = V(0.135 * s, 0.94, 0),
+    knee = V(0.189 * s, 0.492, 0.045),
+    ankle = V(0.221 * s, 0.13, 0);
+  const upper = armSection(thigh, hip, knee),
+    lower = armSection(shin, knee, ankle);
+  const foot = ankle.clone(),
+    pivot = hip.clone(),
+    line = V(),
+    bend = V(),
+    joint = V();
+  return (phase, weight, side, forward, height, fall) => {
+    const cycle = (phase + (s < 0 ? 0 : 0.5)) % 1;
+    const swing = Math.max(0, (cycle - 0.42) / 0.58);
+    const reach =
+      (cycle < 0.42
+        ? 0.5 - cycle / 0.42
+        : T.MathUtils.smoothstep(swing, 0, 1) - 0.5) *
+      weight *
+      0.64;
+    const lift = Math.sin(pi * swing) * weight;
+    pivot.y = hip.y + height;
+    foot.copy(ankle);
+    foot.x += side * reach * 0.74;
+    foot.z += forward * reach - 0.18 * fall;
+    foot.y += lift * 0.19;
+    line.subVectors(foot, pivot);
+    const length = line.length();
+    line.normalize();
+    bend
+      .set(0.13 * s, 0, 1)
+      .addScaledVector(line, -line.z - 0.13 * s * line.x)
+      .normalize();
+    const along = clamp(
+      (0.455 ** 2 - 0.369 ** 2 + length ** 2) / (2 * length),
+      0,
+      0.455,
+    );
+    joint
+      .copy(pivot)
+      .addScaledVector(line, along)
+      .addScaledVector(bend, Math.sqrt(0.455 ** 2 - along ** 2));
+    upper(pivot, joint);
+    lower(joint, foot);
+    boot.rotation.x = lift * 0.46 * (1 - swing);
+    boot.position
+      .copy(foot)
+      .sub(bend.copy(ankle).applyQuaternion(boot.quaternion));
+  };
+}
 function unit(t, id) {
-  let name = t ? "Volk" : "Atlas",
+  const name = t ? "Volk" : "Atlas",
     o = new T.Group();
-  for (let s of ["L", "R"]) {
-    let leg = new T.Group();
-    leg.position.y = 0.94;
-    let m = models[name + s].clone();
-    m.position.y = -0.94;
-    leg.add(m);
-    o.add(leg);
-  }
-  o.add(models[name].clone());
-  let item = models[gear[id].name].clone();
-  item.position.set(-0.077, 1.261, 0.303);
-  item.rotation.z = -0.245;
-  o.add(item);
-  attachArms(o, name, item, id);
-  let shadow = new T.Mesh(shadowGeo, shadowMat);
+  const legs = [makeLeg(o, name + "L", -1), makeLeg(o, name + "R", 1)];
+  const waist = new T.Group(),
+    body = new T.Group();
+  o.add(waist);
+  waist.add(body);
+  body.position.y = -0.94;
+  const item = models[gear[id].name].clone();
+  body.add(models[name].clone(), item);
+  attachArms(body, name, item, id);
+  o.item = item;
+  o.pose = body.pose;
+  const shadow = new T.Mesh(shadowGeo, shadowMat);
   shadow.rotation.x = -pi / 2;
   shadow.position.y = 0.018;
   o.add(shadow);
+  o.animate = (phase, weight, side, forward, time, hit = 0, fall = 0) => {
+    const step = phase * 2 * pi;
+    const height = weight * (-0.049 + 0.027 * Math.cos(step * 2)) - 0.54 * fall;
+    for (const leg of legs) leg(phase, weight, side, forward, height, fall);
+    waist.position.set(
+      0.017 * weight * Math.sin(step),
+      0.94 + height + 0.005 * Math.sin(time * 2.2),
+      0,
+    );
+    waist.rotation.set(
+      0.105 * weight * forward +
+        0.013 * Math.sin(time * 2) -
+        0.125 * hit +
+        fall * 1.43,
+      0.065 * weight * Math.sin(step),
+      -0.084 * side * weight + 0.038 * weight * Math.sin(step) + 0.22 * fall,
+    );
+    shadow.scale.set(1 + fall * 0.24, 1 + fall * 0.8, 1);
+  };
+  o.animate(0, 0, 0, 1, 0);
+  o.pose(0, 0, 0);
   return o;
 }
 function showHero() {
@@ -1316,8 +1546,8 @@ function lobby(t) {
   cam.lookAt(0, 1.022, 0);
   hero.position.x = Math.min(0.94, aspect * 0.347);
   hero.rotation.y = -0.23 + Math.sin(t * 0.45) * 0.035 + mouseX * 0.09;
-  hero.children[2].position.y = 0.006 * Math.sin(t * 2);
-  hero.children[3].position.y = 1.261 + hero.children[2].position.y;
+  hero.animate(0, 0, 0, 1, t);
+  hero.pose(0.025 + 0.024 * Math.sin(t * 0.95), 0, 0.01 * Math.sin(t * 2));
   let attr = flag.geometry.attributes.position;
   for (let i = 0; i < attr.count; i++) {
     let x = attr.getX(i) + 0.97;
@@ -1373,7 +1603,12 @@ function shoot(a, o, d, power) {
   if (victim) damage(victim, a, power * (head ? 2 : 1), head);
   const beam = beams[beamIndex++ % beams.length];
   beam.owner = a;
-  beam.end = o.clone().addScaledVector(d, max);
+  const groundHit = d.y < 0 ? -o.y / d.y : Infinity;
+  beam.end = o
+    .clone()
+    .addScaledVector(d, victim ? max : Math.min(max, groundHit));
+  if (!victim && (max < 100 || groundHit < 100))
+    impact(beam.end, d, groundHit < max);
   beam.life = 0.055;
   beam.visible = true;
 }
@@ -1416,6 +1651,88 @@ let beams = Array.from({ length: 24 }, () => {
     return m;
   }),
   beamIndex = 0;
+// A shared pool for short-lived chips and dust. Impacts are visual only.
+const fragments = Array.from({ length: 96 }, () => ({
+  p: V(),
+  v: V(),
+  life: 0,
+  color: new T.Color(),
+}));
+const debris = new T.InstancedMesh(
+  cube,
+  new T.MeshBasicMaterial(),
+  fragments.length,
+);
+const poseChip = new T.Object3D();
+debris.count = 0;
+debris.frustumCulled = false;
+yard.add(debris);
+let chip = 0;
+function impact(p, d, ground) {
+  if (distance(player, p) > 24) return;
+  const woodHit =
+    !ground &&
+    blocks.some(
+      (b) =>
+        b.h === 1.25 &&
+        Math.abs(p.x - b.x) < b.w + 0.02 &&
+        Math.abs(p.z - b.z) < b.d + 0.02 &&
+        p.y < 1.28,
+    );
+  const soft = ground || woodHit;
+  spatial(
+    soft ? "thump" : "ping",
+    { x: p.x, y: p.y, z: p.z, eye: 0 },
+    0.48,
+    0.96 + (chip % 7) * 0.023,
+  );
+  if (!cfg.motion) return;
+  for (let j = 0; j < (cfg.quality === 0 ? 3 : 5); j++) {
+    const bit = fragments[chip++ % fragments.length];
+    const theta = chip * 2.39996;
+    bit.p.copy(p).addScaledVector(d, -0.04);
+    bit.v
+      .set(
+        Math.sin(theta) * 1.1,
+        0.55 + (chip % 5) * 0.32,
+        Math.cos(theta) * 1.1,
+      )
+      .addScaledVector(d, -1.16);
+    bit.life = 0.15 + 0.026 * (chip % 5);
+    bit.color.setHex(
+      woodHit
+        ? 0xc29565
+        : ground
+          ? cfg.map
+            ? 0xe1f4ff
+            : 0xb9b0a0
+          : j < 2
+            ? 0xffcf75
+            : 0x8f949b,
+    );
+  }
+}
+function updateChips(dt) {
+  let count = 0;
+  for (let bit of fragments) {
+    if (bit.life <= 0) continue;
+    bit.life -= dt;
+    bit.v.y -= dt * 12;
+    bit.p.addScaledVector(bit.v, dt);
+    if (bit.life <= 0 || bit.p.y < 0) continue;
+    poseChip.position.copy(bit.p);
+    poseChip.rotation.set(bit.life * 16, bit.v.x, bit.life * 8);
+    const size = Math.min(0.022, bit.life * 0.2);
+    poseChip.scale.set(size * 0.68, size * 1.9, size);
+    poseChip.updateMatrix();
+    debris.setMatrixAt(count, poseChip.matrix);
+    debris.setColorAt(count++, bit.color);
+  }
+  debris.count = count;
+  debris.visible = count > 0;
+  if (count)
+    debris.instanceMatrix.needsUpdate = debris.instanceColor.needsUpdate = true;
+}
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 let nodes = [];
 function setArena() {
@@ -1546,10 +1863,18 @@ function nextZone() {
 }
 function updateControl(dt) {
   rotationTime -= dt;
-  if (rotationTime <= 0) nextZone();
+  if (rotationTime <= 0) {
+    nextZone();
+    mix.cue("rotate");
+  }
+  const previous = owner;
   let occupants = actors.filter((a) => a.hp > 0 && distance(a, zone) <= radius);
   const teams = new Set(occupants.map((a) => a.team));
   owner = teams.size === 2 ? -2 : teams.size ? occupants[0].team : -1;
+  if (previous !== owner && owner >= 0 && zoneCue <= 0) {
+    mix.cue(owner === cfg.team ? "held" : "lost");
+    zoneCue = 2;
+  }
   markerMat.color.setHex(
     owner === -2
       ? 0xffd44d
@@ -1573,6 +1898,10 @@ function updateControl(dt) {
   }
 }
 function bot(a, dt, t) {
+  const lastX = a.x,
+    lastZ = a.z;
+  a.reloading = Math.max(0, a.reloading - dt);
+  a.flinch *= Math.exp(-dt * 15);
   a.think -= dt;
   a.wait -= dt;
   a.plan -= dt;
@@ -1629,7 +1958,7 @@ function bot(a, dt, t) {
     let x = b.x - a.x,
       z = b.z - a.z,
       d = Math.hypot(x, z) || 1;
-    a.model.rotation.y = Math.atan2(x, z);
+    a.facing = Math.atan2(x, z);
     elevation = clamp(Math.atan2(b.y + b.eye * 0.74 - 1.525, d), -0.65, 0.55);
     let side = Math.sin(t * 2 + a.id) * 0.74,
       forward = d > 13 ? 0.75 : d < 4 ? -0.55 : 0;
@@ -1642,6 +1971,7 @@ function bot(a, dt, t) {
       if (--a.rounds <= 0) {
         a.rounds = g.cap;
         a.wait = g.reload;
+        a.reloading = g.reload;
       }
       let p = origin(a),
         dir = center(b).sub(p),
@@ -1650,7 +1980,7 @@ function bot(a, dt, t) {
       dir.y += (rand() - 0.5) * err * 1.6;
       dir.z += (rand() - 0.5) * err * 2;
       shoot(a, p, dir.normalize(), g.power * 0.8);
-      sound("bot", distance(a, player));
+      spatial("fire" + a.gid, a, 0.66, 0.98);
     }
   } else {
     let n = a.path.at(-1);
@@ -1660,7 +1990,7 @@ function bot(a, dt, t) {
       else {
         dx = (n.x - a.x) / d;
         dz = (n.z - a.z) / d;
-        a.model.rotation.y = Math.atan2(dx, dz);
+        a.facing = Math.atan2(dx, dz);
       }
     }
   }
@@ -1689,9 +2019,29 @@ function bot(a, dt, t) {
     }
   move(a, dx * step, dz * step);
   a.model.position.set(a.x, 0, a.z);
-  a.model.pose(a.raise * a.raise * (3 - 2 * a.raise), elevation, a.recoil);
-  a.model.children[0].rotation.x = -(a.model.children[1].rotation.x =
-    Math.sin(t * 13 + a.id) * 0.42 * Math.hypot(dx, dz));
+  const facing = a.facing - a.model.rotation.y;
+  a.model.rotation.y +=
+    Math.atan2(Math.sin(facing), Math.cos(facing)) *
+    (1 - Math.exp(-dt * (engaged ? 29 : 14)));
+  const phase = a.phase,
+    travel = Math.hypot(a.x - lastX, a.z - lastZ);
+  const weight = clamp(travel / Math.max(dt * 3.3, 0.0001), 0, 1);
+  a.phase = (phase + travel / (1.54 * Math.max(0.6, weight))) % 1;
+  if (Math.floor(a.phase * 2) !== Math.floor(phase * 2))
+    footstep(a, a.phase < 0.5 ? -1 : 1);
+  a.stride = T.MathUtils.damp(a.stride, weight, 14, dt);
+  if (travel > 0.00001) {
+    const angle = Math.atan2(a.x - lastX, a.z - lastZ) - a.model.rotation.y;
+    a.side = T.MathUtils.damp(a.side, Math.sin(angle), 16, dt);
+    a.forward = T.MathUtils.damp(a.forward, Math.cos(angle), 16, dt);
+  }
+  const lower = Math.sin((pi * a.reloading) / gear[a.gid].reload);
+  a.model.pose(
+    a.raise * a.raise * (3 - 2 * a.raise) * (1 - 0.87 * lower),
+    elevation,
+    a.recoil,
+  );
+  a.model.animate(a.phase, a.stride, a.side, a.forward, t + a.id, a.flinch);
 }
 let score, clock, feed, hit, hurt, notice, bonus, earned, result, lastHit;
 function spawn(a) {
@@ -1704,6 +2054,13 @@ function spawn(a) {
     vz: 0,
     raise: 0,
     recoil: 0,
+    flinch: 0,
+    phase: 0,
+    stride: 0,
+    side: 0,
+    forward: 1,
+    reloading: 0,
+    facing: a.team ? 0 : pi,
     vy: 0,
     eye: 1.68,
     hp: cfg.mod === 1 ? 200 : 100,
@@ -1722,6 +2079,8 @@ function spawn(a) {
     a.x = cfg.map ? (a.team ? 1 : -1) : -5.6;
     yaw = a.team ? pi : 0;
     pitch = stance = ads = bob = kick = cool = hurt = sprintBlend = flash = 0;
+    stride = lean = settle = lookX = lookY = breath = 0;
+    if (a.deaths) mix.cue("respawn");
     keys = {};
     ammo = kit()
       .slice(0, 2)
@@ -1730,30 +2089,33 @@ function spawn(a) {
     walk(0);
   } else {
     a.model.visible = true;
+    a.model.rotation.set(0, a.facing, 0);
+    a.model.animate(0, 0, 0, 1, 0);
     a.model.pose(0, 0, 0);
     a.model.position.set(a.x, 0, a.z);
   }
 }
 function damage(b, a, n, head) {
+  b.flinch = 1;
   b.hp -= n;
   b.regen = 4;
   if (b === player) {
     hurt = 0.43;
     lastHit = Math.atan2(a.x - b.x, b.z - a.z);
-    sound("hurt");
+    mix.play("hurt");
   } else if (!b.target) {
     b.goal = { x: a.x, z: a.z };
     b.plan = 0;
   }
   if (a === player) {
     hit = 0.16;
-    sound("hit");
+    mix.cue(b.hp <= 0 ? "out" : "hit");
   }
   if (b.hp > 0) return;
   b.deaths++;
   b.respawn = 3;
   b.hp = 0;
-  if (b.model) b.model.visible = false;
+  if (b.model) spatial("land", b, 0.84, 0.8);
   a.kills++;
   a.streak++;
   if (!cfg.mode) score[a.team]++;
@@ -1810,9 +2172,16 @@ function lock() {
     pause();
   }
 }
+let zoneCue = 0;
 function start() {
+  mix.unlock();
+  mix.setScene("match", cfg.map);
+  mix.cue("start");
+  zoneCue = 0;
   setArena();
   for (const beam of beams) beam.visible = false;
+  for (const bit of fragments) bit.life = 0;
+  debris.visible = false;
   active = true;
   finished = paused = false;
   lock();
@@ -1856,6 +2225,7 @@ function end() {
   document.exitPointerLock();
   let diff = score[cfg.team] - score[1 - cfg.team];
   result = diff > 0 ? "Victory" : diff < 0 ? "Defeat" : "Draw";
+  mix.cue(result);
   cfg.games++;
   if (diff > 0) cfg.wins++;
   bonus += diff > 0 ? 300 : 150;
@@ -1873,6 +2243,7 @@ function pause() {
   }
 }
 function resume() {
+  mix.setScene("match", cfg.map);
   paused = false;
   ui.style.display = shade.style.display = "none";
   keys = {};
@@ -1977,6 +2348,8 @@ window.onmousemove = (e) => {
   mouseX = e.clientX / innerWidth - 0.5;
   if (active && !paused && player.hp > 0 && document.pointerLockElement) {
     let m = cfg.sens * 0.00005 * (1 - 0.42 * ads);
+    lookX = clamp(lookX + e.movementX * m * 0.27, -0.056, 0.056);
+    lookY = clamp(lookY + e.movementY * m * 0.23, -0.046, 0.046);
     yaw += e.movementX * m;
     pitch = clamp(pitch - e.movementY * m, -1.48, 1.48);
   }
@@ -2011,6 +2384,7 @@ window.onkeydown = (e) => {
   }
   if (k === "KeyC") stance = stance === 1 ? 0 : 1;
   if (k === "KeyZ") stance = stance === 2 ? 0 : 2;
+  if (k === "KeyC" || k === "KeyZ") mix.play("cloth", { gain: 0.72 });
   if (k === "KeyR") refill();
   if (k === "Digit1" || k === "Digit2") equip(+k.at(-1) - 1);
 };
@@ -2019,6 +2393,8 @@ window.onkeyup = (e) => {
   if (e.code === "Tab" && active && !paused) ui.style.display = "none";
 };
 function tick(dt, t) {
+  if (clock > 10 && clock - dt <= 10) mix.cue("warning");
+  zoneCue -= dt;
   clock -= dt;
   if (clock <= 0) return end();
   if (cfg.mode) updateControl(dt);
@@ -2031,6 +2407,23 @@ function tick(dt, t) {
   for (let a of actors) {
     if (!active) return;
     if (!a.hp) {
+      if (a.model && a.model.visible) {
+        const elapsed = 3 - a.respawn,
+          fall = T.MathUtils.smoothstep(elapsed, 0, 0.54);
+        a.model.pose(a.raise * (1 - fall), 0, 0);
+        a.model.animate(
+          a.phase,
+          a.stride * (1 - fall),
+          a.side,
+          a.forward,
+          t,
+          0,
+          fall,
+        );
+        a.model.position.y =
+          -0.98 * T.MathUtils.smoothstep(elapsed, 0.78, 1.18);
+        if (elapsed >= 1.18) a.model.visible = false;
+      }
       if ((a.respawn -= dt) <= 0) spawn(a);
       continue;
     }
@@ -2224,6 +2617,16 @@ function draw() {
   label(["UP", "LOW", "PRONE"][stance], 189 * u, h - 50 * u, 18, gold, "right");
   rect(w - 232 * u, h - 88 * u, 202 * u, 59 * u);
   label(g.name.toUpperCase(), w - 216 * u, h - 51 * u, 23, "white", "left");
+  if (reload) {
+    rect(x - 58 * u, h - 57 * u, 116 * u, 3 * u);
+    rect(
+      x - 58 * u,
+      h - 57 * u,
+      116 * u * (1 - reload / (g.reload * (kit()[2] === 7 ? 0.72 : 1))),
+      3 * u,
+      gold,
+    );
+  }
   label(ammo[slot] + " / " + g.cap, w - 45 * u, h - 50 * u, 25, gold, "right");
   label(
     reload
@@ -2326,43 +2729,6 @@ ui.addEventListener(
   },
   true,
 );
-let audio, master, noise;
-function sound(type, d = 0) {
-  if (!audio) {
-    audio = new AudioContext();
-    master = audio.createGain();
-    master.connect(audio.destination);
-    noise = audio.createBuffer(1, audio.sampleRate * 2, audio.sampleRate);
-    let data = noise.getChannelData(0);
-    for (let j = 0; j < data.length; j++) data[j] = rand() * 2 - 1;
-    let wind = audio.createBufferSource(),
-      filter = audio.createBiquadFilter();
-    wind.buffer = noise;
-    wind.loop = true;
-    filter.frequency.value = 165;
-    wind.connect(filter).connect(master);
-    wind.start();
-  }
-  master.gain.value = cfg.vol * 0.006;
-  let now = audio.currentTime,
-    short = ["click", "hit"].includes(type),
-    src = short ? audio.createOscillator() : audio.createBufferSource(),
-    amp = audio.createGain(),
-    f = audio.createBiquadFilter();
-  if (short) src.frequency.value = type === "hit" ? 1240 : 570;
-  else src.buffer = noise;
-  f.frequency.value = type === "hurt" ? 260 : type === "bot" ? 940 : 3500;
-  let end = now + (short ? 0.065 : 0.22);
-  amp.gain.setValueAtTime(
-    short ? 0.16 : type === "bot" ? 0.21 / (1 + d * 0.18) : 0.9,
-    now,
-  );
-  amp.gain.exponentialRampToValueAtTime(0.0001, end);
-  f.frequency.exponentialRampToValueAtTime(120, end);
-  src.connect(f).connect(amp).connect(master);
-  src.start();
-  src.stop(end);
-}
 let last = performance.now();
 function frame(ms) {
   let dt = Math.min(0.07, (ms - last) / 1000);
@@ -2381,7 +2747,10 @@ function frame(ms) {
   }
   if (cfg.map && yard.visible && !paused)
     depot.animate(Math.min(0.07, frameTime), ms * 0.001);
-  if (active && !paused) updateTracers();
+  if (active && !paused) {
+    updateTracers();
+    updateChips(frameTime);
+  }
   renderer.clear();
   renderer.render(scene, cam);
   if (active && !paused) {
@@ -2395,7 +2764,7 @@ function frame(ms) {
 }
 const loader = new GLTFLoader();
 Promise.all([
-  loader.loadAsync(window.embeddedModel || "assets/unit.glb?v=020"),
+  loader.loadAsync(window.embeddedModel || "assets/unit.glb?v=040"),
   loader.loadAsync(window.embeddedRail || "assets/rail.glb?v=030"),
 ])
   .then(([g, rail]) => {

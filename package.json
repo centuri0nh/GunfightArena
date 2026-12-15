@@ -1,7 +1,7 @@
 {
   "name": "gunfight-arena",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.4.0",
   "scripts": {"build": "esbuild source/game.js --bundle --minify --outfile=arena.js"},
   "dependencies": {"three": "0.175.0"},
   "devDependencies": {"esbuild": "0.28.2"}
