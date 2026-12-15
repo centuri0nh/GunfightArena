@@ -1,1 +1,23 @@
-# GunfightArena
+# Gunfight Arena
+
+[Play on GitHub Pages](https://centuri0nh.github.io/GunfightArena/)
+
+Single-player team deathmatch on Freight 07. Choose Atlas Group or Volk Security, adjust team size and bot difficulty, then deploy. The game needs a desktop browser with WebGL 2, mouse and keyboard.
+
+## Controls
+
+- WASD to move, Shift to sprint, Space to jump, C to toggle crouch, Z to toggle prone.
+- Mouse to look, left click to fire, right hold to aim, R to reload, 1 and 2 to swap.
+- Tab shows the scoreboard. Escape pauses. Choose 1–5 during the respawn countdown to change kits.
+
+## Career
+
+Each 600 XP earns a level. Finish matches to bank XP and credits. Use credits in the Armory to unlock equipment early. Five kits share inventory. Saves belong to the current browser and site. Clearing site data resets progress.
+
+## Development
+
+Serve the repository root with any static server, for example `python -m http.server 8000`. The prebuilt game has no runtime CDN dependency. For GitHub Pages publish the root of main.
+
+Edit source/game.js and run `npm install` then `npm run build` to replace arena.js. The yard and lighting are generated in Three.js. Blender 5.2 source and runtime models are in assets/unit.blend and assets/unit.glb. Run `blender --background --python source/models.py` in a separate process to regenerate both from scratch. This overwrites manual model edits. The blend file displays the parts spaced apart, while the exported GLB uses local origins for runtime assembly.
+
+Fonts are Anton and Barlow Condensed. See assets for font and Three.js licenses.
