@@ -1,4 +1,5 @@
 import * as T from "three";
+import { buildDepot } from "./frostline.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 const $ = (id) => document.getElementById(id),
@@ -7,6 +8,9 @@ const $ = (id) => document.getElementById(id),
   hud = $("hud"),
   ctx = hud.getContext("2d");
 const cfg = {
+  map: 0,
+  mode: 0,
+  goal: 60,
   team: 0,
   size: 5,
   skill: 1,
@@ -30,6 +34,11 @@ const cfg = {
 try {
   Object.assign(cfg, JSON.parse(localStorage.gfa1 || "{}"));
 } catch {}
+const arenas = ["Freight 07", "Frostline"],
+  modes = ["Team deathmatch", "Control"];
+const target = () => (cfg.mode ? cfg.goal : cfg.limit);
+const matchTitle = () =>
+  arenas[cfg.map] + " &nbsp; / &nbsp; " + modes[cfg.mode];
 const save = () => {
   try {
     localStorage.gfa1 = JSON.stringify(cfg);
@@ -131,7 +140,13 @@ function menu(p = "Home") {
   ui.style.display = shade.style.display = "block";
   shade.className = p === "Home" ? "" : "panel";
   if (active || finished) return overlay(p);
-  showHero();
+  if (p === "Play match") {
+    setArena();
+    lighting(true);
+    for (const a of actors) if (a.model) a.model.visible = false;
+    for (const m of beams) m.visible = false;
+    ring.visible = false;
+  } else showHero();
   let body = "",
     back = button("‹ &nbsp; Main menu", () => menu());
   if (p === "Home")
@@ -149,8 +164,8 @@ function menu(p = "Home") {
       "</nav>";
   if (p === "Play match")
     body =
-      "<small>Team deathmatch &nbsp; / &nbsp; Offline</small>" +
-      pick("Map", "map", ["Freight 07"]) +
+      pick("Map", "map", arenas) +
+      pick("Mode", "mode", modes) +
       pick("Contractor", "team", factions) +
       pick(
         "Teams",
@@ -159,7 +174,14 @@ function menu(p = "Home") {
         [1, 2, 3, 4, 5, 6, 7, 8],
       ) +
       pick("Bot skill", "skill", ["Recruit", "Regular", "Veteran"]) +
-      pick("Target", "limit", [10, 20, 40, 60, 100], [10, 20, 40, 60, 100]) +
+      (cfg.mode
+        ? pick("Target", "goal", [30, 60, 90, 120], [30, 60, 90, 120])
+        : pick(
+            "Target",
+            "limit",
+            [10, 20, 40, 60, 100],
+            [10, 20, 40, 60, 100],
+          )) +
       pick("Duration", "time", ["3 min", "6 min", "10 min"], [3, 6, 10]) +
       pick("Modifier", "mod", [
         "Standard",
@@ -187,7 +209,32 @@ function menu(p = "Home") {
     factions[cfg.team] +
     "</h3>" +
     gear[kit()[0]].name +
-    "</aside><footer><b>●</b> Local session<i></i>Team deathmatch &nbsp; // &nbsp; Freight 07 &nbsp; &nbsp; <b>V 0.2.0</b></footer>";
+    "</aside><footer><b>●</b> Local session<i></i>" +
+    matchTitle() +
+    " &nbsp; &nbsp; <b>V 0.3.0</b></footer>";
+  if (p === "Play match") {
+    ui.querySelector("section").classList.add("setup");
+    const panel = ui.querySelector("aside");
+    panel.className = "location";
+    panel.innerHTML =
+      "<small>" +
+      (cfg.map
+        ? "02 &nbsp; / &nbsp; Alpine rail depot &nbsp; • &nbsp; Dusk"
+        : "01 &nbsp; / &nbsp; Port Meridian &nbsp; • &nbsp; Day") +
+      "</small><h3>" +
+      arenas[cfg.map] +
+      "</h3><p>" +
+      (cfg.mode
+        ? "Hold the marked zone for 1 point per second. Contested zones pause scoring. The zone moves every 35 seconds."
+        : "Each elimination scores a point. Reach the target or lead when the clock expires.") +
+      "</p><div class=row>" +
+      button("‹ &nbsp; " + arenas[1 - cfg.map] + " &nbsp; ›", () => {
+        cfg.map = 1 - cfg.map;
+        save();
+        menu(p);
+      }) +
+      "</div>";
+  }
 }
 function settings() {
   return (
@@ -419,9 +466,10 @@ const sky = texture(2048, 1024, (c, w, h) => {
     }
   }
 });
+let blocks = [],
+  depot;
 const yard = new T.Group(),
   base = new T.Group(),
-  blocks = [],
   cube = new T.BoxGeometry(),
   mats = new Map();
 scene.add(yard, base);
@@ -468,6 +516,12 @@ const dome = new T.Mesh(
 scene.add(dome);
 scene.fog = new T.FogExp2(0xf7d4ae, 0.014);
 function lighting(game) {
+  const winter = game && cfg.map === 1;
+  dome.material.map = winter ? depot.sky : sky;
+  sun.color.setHex(winter ? 0xbad7ff : 0xffe1b1);
+  sun.intensity = winter ? 1.75 : 3.05;
+  rim.color.setHex(winter ? 0xff965d : 0xffbd6c);
+  scene.fog.color.setHex(winter ? 0x91aecf : 0xf7d4ae);
   let s = game ? 36 : 6;
   Object.assign(sun.shadow.camera, {
     left: -s,
@@ -478,8 +532,8 @@ function lighting(game) {
   });
   sun.shadow.camera.updateProjectionMatrix();
   sun.position.set(-24, game ? 29 : 22, 21);
-  rim.intensity = game ? 0.5 : 4;
-  scene.fog.density = game ? 0.012 : 0.047;
+  rim.intensity = winter ? 1.1 : game ? 0.5 : 4;
+  scene.fog.density = winter ? 0.016 : game ? 0.012 : 0.047;
   yard.visible = game;
   base.visible = !game;
 }
@@ -773,6 +827,9 @@ for (let s of [-1, 1]) {
   }
 }
 batch(yard);
+const freight = { root: new T.Group(), solids: blocks };
+freight.root.add(...yard.children);
+yard.add(freight.root);
 batch(base);
 let dust = new T.Points(
   new T.BufferGeometry().setAttribute(
@@ -1359,11 +1416,43 @@ let beams = Array.from({ length: 24 }, () => {
     return m;
   }),
   beamIndex = 0;
-const nodes = [];
-for (let x = -17.5; x < 18; x++)
-  for (let z = -24.5; z < 25; z++) if (free(x, z, 0.42)) nodes.push({ x, z });
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
-for (let a of nodes) a.next = nodes.filter((b) => distance(a, b) === 1);
+let nodes = [];
+function setArena() {
+  const selected = cfg.map ? depot : freight;
+  freight.root.visible = !cfg.map;
+  depot.root.visible = !!cfg.map;
+  blocks = selected.solids;
+  if (!selected.nodes) {
+    const grid = new Map();
+    for (let x = -17.5; x < 18; x++)
+      for (let z = -24.5; z < 25; z++) {
+        if (!free(x, z, 0.42)) continue;
+        let key = x * 100 + z,
+          n = { x, z, next: [] };
+        grid.set(key, n);
+        for (let offset of [-100, -1]) {
+          let neighbor = grid.get(key + offset);
+          if (neighbor) {
+            n.next.push(neighbor);
+            neighbor.next.push(n);
+          }
+        }
+      }
+    selected.nodes = [...grid.values()];
+  }
+  nodes = selected.nodes;
+}
+function preview(t) {
+  cam.fov = 58;
+  cam.updateProjectionMatrix();
+  cam.position.set(
+    12 + Math.sin(t * 0.18) * 2.2,
+    6.9 + Math.sin(t * 0.24) * 0.6,
+    20.5,
+  );
+  cam.lookAt(-5.5, 1.45, 1);
+}
 function nearest(a) {
   let n,
     d = Infinity;
@@ -1393,6 +1482,96 @@ function route(a, b) {
   for (let p = end; p && p !== start; p = parents.get(p)) path.push(p);
   return path;
 }
+const zones = [
+  [
+    [8.5, 0],
+    [0, 6],
+    [-8.5, 0],
+    [0, -6],
+  ],
+  [
+    [0, 0],
+    [-10.5, 0],
+    [0, 0],
+    [10.5, 0],
+  ],
+];
+const radius = 2.68;
+const ring = new T.Group();
+const markerMat = new T.MeshBasicMaterial({
+  color: 0xffbf46,
+  transparent: true,
+  opacity: 0.89,
+  side: T.DoubleSide,
+  depthWrite: false,
+});
+const border = new T.Mesh(
+  new T.RingGeometry(radius - 0.15, radius, 72),
+  markerMat,
+);
+border.rotation.x = -pi / 2;
+ring.add(border);
+const curtain = new T.Mesh(
+  new T.CylinderGeometry(radius, radius, 0.42, 72, 1, true),
+  markerMat.clone(),
+);
+curtain.material.opacity = 0.18;
+curtain.position.y = 0.21;
+ring.add(curtain);
+for (let i = 0; i < 12; i++) {
+  const bar = new T.Mesh(cube, markerMat);
+  bar.scale.set(0.052, 0.61, 0.052);
+  bar.position.set(
+    Math.sin((i * pi) / 6) * radius,
+    0.305,
+    Math.cos((i * pi) / 6) * radius,
+  );
+  ring.add(bar);
+}
+yard.add(ring);
+let zone, rotationTime, zoneIndex, owner, hold;
+function nextZone() {
+  zoneIndex = (zoneIndex + 1) % zones[cfg.map].length;
+  const [x, z] = zones[cfg.map][zoneIndex];
+  zone = { x, z };
+  ring.position.set(x, 0.066, z);
+  rotationTime = 35;
+  owner = -1;
+  hold = [0, 0];
+  for (const a of actors) {
+    a.plan = 0;
+    a.think = 0;
+    a.path = [];
+  }
+}
+function updateControl(dt) {
+  rotationTime -= dt;
+  if (rotationTime <= 0) nextZone();
+  let occupants = actors.filter((a) => a.hp > 0 && distance(a, zone) <= radius);
+  const teams = new Set(occupants.map((a) => a.team));
+  owner = teams.size === 2 ? -2 : teams.size ? occupants[0].team : -1;
+  markerMat.color.setHex(
+    owner === -2
+      ? 0xffd44d
+      : owner < 0
+        ? 0xeeeeeb
+        : owner === cfg.team
+          ? 0x6dd6ff
+          : 0xff7254,
+  );
+  curtain.material.color.copy(markerMat.color);
+  if (owner < 0) return;
+  hold[owner] += dt;
+  if (hold[owner] >= 1) {
+    hold[owner] -= 1;
+    score[owner]++;
+    for (let a of occupants) {
+      a.captures++;
+      if (a === player) bonus += 10;
+    }
+    if (score[owner] >= target()) end();
+  }
+}
 function bot(a, dt, t) {
   a.think -= dt;
   a.wait -= dt;
@@ -1414,7 +1593,17 @@ function bot(a, dt, t) {
       a.target = near;
       a.wait = [0.62, 0.39, 0.21][skill] + rand() * 0.18;
     }
-    if (near) {
+    if (cfg.mode) {
+      if (a.plan <= 0 || !a.path.length) {
+        let angle = a.id * 2.4 + a.team * pi;
+        a.goal = {
+          x: zone.x + 1.26 * Math.cos(angle),
+          z: zone.z + 1.26 * Math.sin(angle),
+        };
+        a.path = distance(a, zone) > 1.94 ? route(a, a.goal) : [];
+        a.plan = 1.3;
+      }
+    } else if (near) {
       a.goal = { x: near.x, z: near.z };
       a.plan = 0;
     } else if (a.plan <= 0 || !a.path.length) {
@@ -1475,6 +1664,23 @@ function bot(a, dt, t) {
       }
     }
   }
+  if (cfg.mode) {
+    const d = distance(a, zone);
+    if (d < 1.94) {
+      dx *= 0.19;
+      dz *= 0.19;
+    } else if (engaged) {
+      const n = a.path.at(-1) || a.goal;
+      const len = distance(a, n);
+      if (len < 0.27) {
+        a.path.pop();
+        dx = dz = 0;
+      } else {
+        dx = (n.x - a.x) / len;
+        dz = (n.z - a.z) / len;
+      }
+    }
+  }
   let step = dt * (b ? 2.65 : 3.95) * (cfg.mod === 3 ? 1.35 : 1);
   for (let other of actors)
     if (a !== other && other.hp > 0 && distance(a, other) < 0.72) {
@@ -1513,7 +1719,7 @@ function spawn(a) {
     rounds: gear[a.gid].cap,
   });
   if (a === player) {
-    a.x = -5.6;
+    a.x = cfg.map ? (a.team ? 1 : -1) : -5.6;
     yaw = a.team ? pi : 0;
     pitch = stance = ads = bob = kick = cool = hurt = sprintBlend = flash = 0;
     keys = {};
@@ -1550,7 +1756,7 @@ function damage(b, a, n, head) {
   if (b.model) b.model.visible = false;
   a.kills++;
   a.streak++;
-  score[a.team]++;
+  if (!cfg.mode) score[a.team]++;
   feed.unshift({ a, b, head, ttl: 4 });
   feed.length = Math.min(feed.length, 5);
   if (a === player) {
@@ -1577,7 +1783,7 @@ function damage(b, a, n, head) {
     ui.innerHTML = "";
     notice = { text: "Eliminated by " + a.name, ttl: 3 };
   }
-  if (score[a.team] >= cfg.limit) end();
+  if (!cfg.mode && score[a.team] >= cfg.limit) end();
 }
 const names = [
   "Rook",
@@ -1605,6 +1811,7 @@ function lock() {
   }
 }
 function start() {
+  setArena();
   for (const beam of beams) beam.visible = false;
   active = true;
   finished = paused = false;
@@ -1618,6 +1825,9 @@ function start() {
   feed = [];
   for (let a of actors) if (a.model) yard.remove(a.model);
   actors = [];
+  ring.visible = !!cfg.mode;
+  zoneIndex = -1;
+  if (cfg.mode) nextZone();
   for (let i = 0; i < cfg.size * 2; i++) {
     let team = i % 2 ? 1 - cfg.team : cfg.team,
       gid = cfg.mod === 2 ? 4 + (i % 2) : Math.floor(rand() * 4);
@@ -1626,6 +1836,7 @@ function start() {
       id: Math.floor(i / 2),
       name: i ? names[i - 1] : "You",
       kills: 0,
+      captures: 0,
       deaths: 0,
       gid,
     };
@@ -1689,12 +1900,30 @@ function overlay(p) {
       earned +
       " CR &nbsp; / &nbsp; LV " +
       level() +
-      "</b>" +
+      "</b><p class=roundStats>" +
+      player.kills +
+      " eliminations &nbsp; / &nbsp; " +
+      player.deaths +
+      " deaths" +
+      (cfg.mode
+        ? " &nbsp; / &nbsp; " +
+          player.captures +
+          "s scoring &nbsp; +" +
+          player.captures * 10 +
+          " XP included"
+        : "") +
+      "</p>" +
       scores() +
-      button("Play again", start, "hot");
+      button("Play again", start, "hot") +
+      button("Change map or mode", () => {
+        finished = false;
+        menu("Play match");
+      });
   } else
     body =
-      "<h2>Paused</h2>" +
+      "<h2>Paused</h2><small>" +
+      matchTitle() +
+      "</small>" +
       button("Resume", resume, "hot") +
       settings() +
       "<p>Leaving early forfeits match XP and credits.</p>";
@@ -1703,16 +1932,23 @@ function overlay(p) {
 }
 function scores() {
   return (
-    "<div class=row>" +
+    "<div class=scoreTitle><small>" +
+    matchTitle() +
+    "</small></div><div class=row>" +
     [cfg.team, 1 - cfg.team]
       .map(
         (t) =>
           "<table><tr><td><b>" +
           factions[t] +
-          "</b></td><td>K</td><td>D</td></tr>" +
+          "</b></td><td>K</td><td>D</td>" +
+          (cfg.mode ? "<td>Zone</td>" : "") +
+          "</tr>" +
           actors
             .filter((a) => a.team === t)
-            .sort((a, b) => b.kills - a.kills)
+            .sort(
+              (a, b) =>
+                (cfg.mode && b.captures - a.captures) || b.kills - a.kills,
+            )
             .map(
               (a) =>
                 "<tr><td>" +
@@ -1721,7 +1957,9 @@ function scores() {
                 a.kills +
                 "</td><td>" +
                 a.deaths +
-                "</td></tr>",
+                "</td>" +
+                (cfg.mode ? "<td>" + a.captures + "s</td>" : "") +
+                "</tr>",
             )
             .join("") +
           "</table>",
@@ -1783,6 +2021,8 @@ window.onkeyup = (e) => {
 function tick(dt, t) {
   clock -= dt;
   if (clock <= 0) return end();
+  if (cfg.mode) updateControl(dt);
+  if (!active) return;
   hit -= dt;
   hurt -= dt;
   if (notice) notice.ttl -= dt;
@@ -1854,7 +2094,45 @@ function draw() {
     40 * u,
     22,
   );
-  label("TDM  /  " + cfg.limit, x, 56 * u, 13, gold);
+  label((cfg.mode ? "ZONE" : "TDM") + "  /  " + target(), x, 56 * u, 13, gold);
+  if (cfg.mode) {
+    const color =
+      owner === -2 ? gold : owner < 0 ? "#fff" : owner === a.team ? blue : red;
+    const status =
+      owner === -2
+        ? "CONTESTED"
+        : owner < 0
+          ? "CAPTURE"
+          : owner === a.team
+            ? "HOLDING"
+            : "ENEMY HELD";
+    rect(x - 114 * u, 65 * u, 228 * u, 31 * u);
+    label(
+      status + "    /    " + Math.ceil(rotationTime) + "s",
+      x,
+      87 * u,
+      19,
+      color,
+    );
+    const angle = Math.atan2(zone.x - a.x, a.z - zone.z) - yaw;
+    const d = distance(a, zone);
+    if (d > radius) {
+      const offset = clamp(Math.atan2(Math.sin(angle), Math.cos(angle)), -1, 1);
+      let px = x + offset * w * 0.37;
+      rect(px - 39 * u, 115 * u, 78 * u, 25 * u);
+      label(
+        (offset < -0.1 ? "‹ " : "") +
+          "◆ " +
+          Math.ceil(d) +
+          "m" +
+          (offset > 0.1 ? " ›" : ""),
+        px,
+        134 * u,
+        18,
+        color,
+      );
+    }
+  }
   let scale = u * 3.2;
   c.save();
   c.translate(96 * u, 115 * u);
@@ -1862,6 +2140,15 @@ function draw() {
   rect(-19, -26, 38, 52);
   c.shadowBlur = 0;
   for (let b of blocks) rect(b.x - b.w, b.z - b.d, b.w * 2, b.d * 2, "#80898a");
+  if (cfg.mode) {
+    c.beginPath();
+    c.arc(zone.x, zone.z, radius, 0, 2 * pi);
+    c.strokeStyle = gold;
+    c.lineWidth = 0.65;
+    c.fillStyle = "#ffbb3355";
+    c.fill();
+    c.stroke();
+  }
   for (let b of actors)
     if (b.hp && b !== a && (b.team === a.team || clear(origin(a), center(b))))
       rect(b.x - 0.85, b.z - 0.85, 1.7, 1.7, b.team === a.team ? blue : red);
@@ -2079,6 +2366,7 @@ function sound(type, d = 0) {
 let last = performance.now();
 function frame(ms) {
   let dt = Math.min(0.07, (ms - last) / 1000);
+  const frameTime = dt;
   last = ms;
   ctx.clearRect(0, 0, hud.width, hud.height);
   if (active && !paused) {
@@ -2087,7 +2375,12 @@ function frame(ms) {
       tick(step, ms * 0.001);
       dt -= step;
     }
-  } else if (!active && !finished) lobby(ms * 0.001);
+  } else if (!active && !finished) {
+    if (page === "Play match") preview(ms * 0.001);
+    else lobby(ms * 0.001);
+  }
+  if (cfg.map && yard.visible && !paused)
+    depot.animate(Math.min(0.07, frameTime), ms * 0.001);
   if (active && !paused) updateTracers();
   renderer.clear();
   renderer.render(scene, cam);
@@ -2100,16 +2393,31 @@ function frame(ms) {
   }
   requestAnimationFrame(frame);
 }
-new GLTFLoader().load(
-  window.embeddedModel || "assets/unit.glb?v=020",
-  (g) => {
+const loader = new GLTFLoader();
+Promise.all([
+  loader.loadAsync(window.embeddedModel || "assets/unit.glb?v=020"),
+  loader.loadAsync(window.embeddedRail || "assets/rail.glb?v=030"),
+])
+  .then(([g, rail]) => {
     prep(g.scene);
+    prep(rail.scene);
+    depot = buildDepot({
+      box,
+      batch,
+      texture,
+      grit,
+      wood,
+      concrete,
+      stripes,
+      models,
+      cube,
+    });
+    yard.add(depot.root);
+    setArena();
     menu();
     requestAnimationFrame(frame);
-  },
-  undefined,
-  (e) => {
+  })
+  .catch((e) => {
     ui.textContent = "Could not load models. Serve this folder over HTTP.";
     console.error(e);
-  },
-);
+  });
