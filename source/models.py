@@ -3,6 +3,7 @@ from mathutils import Vector, Quaternion
 b.ops.wm.read_factory_settings(use_empty=True)
 out=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','assets')
 scene=b.context.scene
+b.context.preferences.filepaths.save_version=0
 scene.unit_settings.system='METRIC'
 scene.render.fps=60
 cache={}
@@ -89,16 +90,24 @@ for team in range(2):
   part((s*.153,1.401,.026),(.106,.192,.33),trim,.12*s,bev=.024)
   part((s*.155,1.388,.19),(.088,.058,.033),black)
   part((s*.239,1.018,0),(.106,.158,.189),vest,bev=.018)
+  # Separate limb sections keep their bind pose in the exported scene.
+  torso=parts
+  parts=[]
+  limb=('Atlas','Volk')[team]+('L' if s<0 else 'R')
   rod((s*.218,1.438,0),(s*.357,1.075,.108),.216,.216,cloth)
   part((s*.284,1.351,.034),(.192,.196,.215),vest,.28*s,'ball')
   part((s*.306,1.289,.05),(.192,.069,.212),accent,.29*s,'tube')
   part((s*.311,1.395,.123),(.106,.11,.038),black,.25*s)
   for j in range(2):part((s*.31,1.38+j*.029,.144),(.063,.012,.007),trim,.25*s)
+  finish(limb+'Upper')
   hand=(-.074,1.156,.328) if s==-1 else (.211,1.119,.322)
   rod((s*.352,1.074,.082),hand,.163,.177,cloth,'tube')
   part((s*.34,1.088,.117),(.178,.17,.167),vest,shape='ball')
+  finish(limb+'Lower')
   part(hand,(.128,.127,.144),glove,shape='ball')
   for j in range(4):part((hand[0]-.04+j*.027,hand[1]+.019,.378),(.028,.086,.051),black,.15,bev=.011)
+  finish(limb+'Glove')
+  parts=torso
  for j in range(4):
   x=(j-1.5)*.092
   part((x,1.165,.198),(.086,.175,.092),vest)
@@ -132,5 +141,5 @@ for i in [-1,1]:
  for j in range(4):part((0,-.034-j*.029,-.04),(.12,.026,.094),black,bev=.01)
  finish('Hand'+('L' if i<0 else 'R'))
 b.ops.export_scene.gltf(filepath=os.path.join(out,'unit.glb'),export_format='GLB')
-for j,o in enumerate(scene.objects):o.location.x={'Atlas':0,'Volk':2}.get(o.name.rstrip('LR'),4+j*1.25)
+for j,o in enumerate(scene.objects):o.location.x=0 if o.name.startswith('Atlas') else 2 if o.name.startswith('Volk') else 4+j*1.25
 b.ops.wm.save_as_mainfile(filepath=os.path.join(out,'unit.blend'),compress=True)

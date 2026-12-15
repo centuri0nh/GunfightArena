@@ -187,7 +187,7 @@ function menu(p = "Home") {
     factions[cfg.team] +
     "</h3>" +
     gear[kit()[0]].name +
-    "</aside><footer><b>●</b> Local session<i></i>Team deathmatch &nbsp; // &nbsp; Freight 07 &nbsp; &nbsp; <b>V 0.1</b></footer>";
+    "</aside><footer><b>●</b> Local session<i></i>Team deathmatch &nbsp; // &nbsp; Freight 07 &nbsp; &nbsp; <b>V 0.1.1</b></footer>";
 }
 function settings() {
   return (
@@ -562,23 +562,40 @@ let yaw = 0,
   stance = 0,
   ads = 0,
   bob = 0,
-  sprint = false;
+  sprint = false,
+  sprintBlend = 0;
 function walk(dt) {
   let a = player,
     x = +!!keys.KeyD - !!keys.KeyA,
     z = +!!keys.KeyS - !!keys.KeyW;
-  sprint = keys.ShiftLeft && z < 0 && !stance && !keys.aim && !keys.fire;
+  sprint = !!(keys.ShiftLeft && z < 0 && !stance && !keys.aim && !keys.fire);
+  sprintBlend = T.MathUtils.damp(
+    sprintBlend,
+    sprint && a.grounded ? 1 : 0,
+    12,
+    dt,
+  );
   let speed =
     (sprint ? 7 : stance === 1 ? 2.8 : stance === 2 ? 1.35 : 4.6) *
     (cfg.mod === 3 ? 1.35 : 1) *
     (1 - ads * 0.42);
-  let m = (speed * dt) / Math.max(1, Math.hypot(x, z));
-  move(
-    a,
-    (x * Math.cos(yaw) - z * Math.sin(yaw)) * m,
-    (x * Math.sin(yaw) + z * Math.cos(yaw)) * m,
-  );
-  if (x || z) bob += dt * speed * 2.6;
+  // Capture world-space velocity on takeoff. Looking around never steers a jump.
+  if (a.grounded) {
+    let m = speed / Math.max(1, Math.hypot(x, z));
+    a.vx = (x * Math.cos(yaw) - z * Math.sin(yaw)) * m;
+    a.vz = (x * Math.sin(yaw) + z * Math.cos(yaw)) * m;
+    if (keys.Space && !stance) {
+      a.vy = 7.65;
+      a.grounded = false;
+    } else if (x || z) bob += dt * speed * 2.6;
+  }
+  const oldX = a.x,
+    oldZ = a.z;
+  move(a, a.vx * dt, a.vz * dt);
+  if (!a.grounded && dt > 0) {
+    if (a.x === oldX) a.vx = 0;
+    if (a.z === oldZ) a.vz = 0;
+  }
   a.eye += ([1.68, 1.13, 0.47][stance] - a.eye) * Math.min(1, dt * 13);
   let floor = 0;
   for (let b of blocks)
@@ -586,13 +603,14 @@ function walk(dt) {
       floor = b.h;
   a.vy -= 21 * dt;
   a.y += a.vy * dt;
-  if (a.y <= floor) {
+  a.grounded = a.y <= floor && a.vy <= 0;
+  if (a.grounded) {
     a.y = floor;
-    a.vy = keys.Space && !stance ? 7.65 : 0;
+    a.vy = 0;
   }
   cam.position.set(a.x, a.y + a.eye + Math.sin(bob) * 0.018 * (1 - ads), a.z);
   cam.rotation.set(pitch, -yaw, 0, "YXZ");
-  cam.fov = cfg.fov - ads * 21 + (sprint ? 5 : 0);
+  cam.fov = cfg.fov - ads * 21;
   cam.updateProjectionMatrix();
   cam.updateMatrixWorld();
 }
@@ -647,6 +665,7 @@ function prep(root) {
       new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.73 }),
     );
     mesh.castShadow = mesh.receiveShadow = true;
+    mesh.geometry.computeBoundingBox();
     models[obj.name] = mesh;
   }
 }
@@ -729,16 +748,89 @@ function hands(dt) {
     -(slot ? 0.47 : 0.38) + ads * 0.084 + kick * 0.47,
   );
   rig.rotation.set(
-    kick - dip * 0.29 - (sprint ? 0.32 : 0),
+    kick - dip * 0.29 - sprintBlend * 0.32,
     0.07 * (1 - ads),
-    dip * 0.67 - (sprint ? 0.27 : 0),
+    dip * 0.67 - sprintBlend * 0.27,
   );
-  spark.position.copy(rig.position);
-  spark.position.z -= 0.36;
-  spark.position.y += 0.12;
+  spark.position.copy(tip(rig.children[0]));
   spark.intensity = flash > 0 ? 0.52 : 0;
   eyeCam.aspect = cam.aspect;
   eyeCam.updateProjectionMatrix();
+}
+// All six exported props point along local +X.
+function tip(mesh) {
+  return mesh.localToWorld(V(mesh.geometry.boundingBox.max.x, 0.006, 0));
+}
+const upAxis = V(0, 1, 0);
+function armSection(mesh, start, end) {
+  const delta = end.clone().sub(start);
+  const length = delta.length();
+  const bind = new T.Matrix4()
+    .compose(
+      start,
+      new T.Quaternion().setFromUnitVectors(upAxis, delta.normalize()),
+      V(1, length, 1),
+    )
+    .invert();
+  mesh.matrixAutoUpdate = false;
+  return (from, to) => {
+    delta.subVectors(to, from);
+    mesh.scale.y = delta.length();
+    mesh.quaternion.setFromUnitVectors(upAxis, delta.normalize());
+    mesh.matrix.compose(from, mesh.quaternion, mesh.scale).multiply(bind);
+    mesh.matrixWorldNeedsUpdate = true;
+  };
+}
+function attachArms(root, name, item, id) {
+  const arms = [];
+  for (const s of [-1, 1]) {
+    const prefix = name + (s < 0 ? "L" : "R");
+    const [upper, lower, glove] = ["Upper", "Lower", "Glove"].map((part) =>
+      models[prefix + part].clone(),
+    );
+    root.add(upper, lower, glove);
+    const shoulder = V(s * 0.218, 1.438, 0),
+      elbow = V(s * 0.352, 1.074, 0.082);
+    const hand = s < 0 ? V(-0.074, 1.156, 0.328) : V(0.211, 1.119, 0.322);
+    const upperPose = armSection(upper, shoulder, elbow),
+      lowerPose = armSection(lower, elbow, hand);
+    const grip =
+      s < 0
+        ? V(0, -0.101, 0.023)
+        : id >= 4
+          ? V(0.046, -0.105, -0.03)
+          : V(
+              Math.min(0.28, item.geometry.boundingBox.max.x * 0.63),
+              -0.067,
+              -0.02,
+            );
+    arms.push((blend) => {
+      const wrist = grip.clone().applyMatrix4(item.matrix);
+      const joint = elbow.clone().lerp(V(s * 0.345, 1.19, 0.254), blend);
+      upperPose(shoulder, joint);
+      lowerPose(joint, wrist);
+      glove.quaternion.copy(item.quaternion);
+      glove.position
+        .copy(wrist)
+        .sub(hand.clone().applyQuaternion(glove.quaternion));
+    });
+  }
+  root.item = item;
+  root.pose = (blend, elevation, recoil) => {
+    item.position.set(
+      -0.077 - 0.042 * blend,
+      1.261 + 0.264 * blend,
+      0.303 + blend * (id >= 4 ? 0.22 : 0.064) - recoil * 0.45,
+    );
+    item.rotation.set(
+      0,
+      -pi * 0.5 * blend,
+      -0.245 * (1 - blend) + blend * elevation + recoil,
+      "YXZ",
+    );
+    item.updateMatrix();
+    for (const pose of arms) pose(blend);
+  };
 }
 function unit(t, id) {
   let name = t ? "Volk" : "Atlas",
@@ -756,6 +848,7 @@ function unit(t, id) {
   item.position.set(-0.077, 1.261, 0.303);
   item.rotation.z = -0.245;
   o.add(item);
+  attachArms(o, name, item, id);
   let shadow = new T.Mesh(shadowGeo, shadowMat);
   shadow.rotation.x = -pi / 2;
   shadow.position.y = 0.018;
@@ -833,16 +926,36 @@ function shoot(a, o, d, power) {
       head = y > b.eye - 0.13;
     }
   if (victim) damage(victim, a, power * (head ? 2 : 1), head);
-  let beam = beams[beamIndex++ % beams.length],
-    p =
-      a === player
-        ? o.clone().add(V(0.08, -0.13, 0))
-        : o.clone().add(V(0, -0.31, 0)),
-    q = o.clone().addScaledVector(d, max);
-  beam.position.lerpVectors(p, q, 0.5);
-  beam.scale.set(0.012, 0.012, p.distanceTo(q));
-  beam.lookAt(q);
-  beam.life = 0.049;
+  const beam = beams[beamIndex++ % beams.length];
+  beam.owner = a;
+  beam.end = o.clone().addScaledVector(d, max);
+  beam.life = 0.055;
+  beam.visible = true;
+}
+function updateTracers() {
+  for (const beam of beams) {
+    if (!beam.visible) continue;
+    const a = beam.owner;
+    if (!a.hp) {
+      beam.visible = false;
+      continue;
+    }
+    let p;
+    if (a === player) {
+      // The hands use a separate projection. Match their screen coordinates
+      // at the same view depth before converting to the arena's world space.
+      p = tip(rig.children[0]);
+      const scale =
+        eyeCam.projectionMatrix.elements[5] / cam.projectionMatrix.elements[5];
+      p.x *= scale;
+      p.y *= scale;
+      cam.localToWorld(p);
+    } else p = tip(a.model.item);
+    const q = beam.end;
+    beam.position.lerpVectors(p, q, 0.5);
+    beam.scale.set(0.012, 0.012, p.distanceTo(q));
+    beam.lookAt(q);
+  }
 }
 let beams = Array.from({ length: 24 }, () => {
     let m = new T.Mesh(
@@ -931,16 +1044,22 @@ function bot(a, dt, t) {
   let b = a.target,
     dx = 0,
     dz = 0;
+  const engaged = b && b.hp > 0;
+  a.raise = clamp(a.raise + (engaged ? 6 : -3.8) * dt, 0, 1);
+  a.recoil *= Math.exp(-dt * 22);
+  let elevation = 0;
   if (b && b.hp > 0) {
     let x = b.x - a.x,
       z = b.z - a.z,
       d = Math.hypot(x, z) || 1;
     a.model.rotation.y = Math.atan2(x, z);
+    elevation = clamp(Math.atan2(b.y + b.eye * 0.74 - 1.525, d), -0.65, 0.55);
     let side = Math.sin(t * 2 + a.id) * 0.74,
       forward = d > 13 ? 0.75 : d < 4 ? -0.55 : 0;
     dx = (x * forward - z * side) / d;
     dz = (z * forward + x * side) / d;
-    if (a.wait <= 0) {
+    if (a.wait <= 0 && a.raise === 1) {
+      a.recoil = 0.054;
       let g = gear[a.gid];
       a.wait = g.delay * (1.35 + rand() * 0.5);
       if (--a.rounds <= 0) {
@@ -976,6 +1095,7 @@ function bot(a, dt, t) {
     }
   move(a, dx * step, dz * step);
   a.model.position.set(a.x, 0, a.z);
+  a.model.pose(a.raise * a.raise * (3 - 2 * a.raise), elevation, a.recoil);
   a.model.children[0].rotation.x = -(a.model.children[1].rotation.x =
     Math.sin(t * 13 + a.id) * 0.42 * Math.hypot(dx, dz));
 }
@@ -985,6 +1105,11 @@ function spawn(a) {
     x: [-5.6, 5.6, -8, 8, -14, 14, -2, 2][a.id],
     z: a.team ? -22.7 : 22.7,
     y: 0,
+    grounded: true,
+    vx: 0,
+    vz: 0,
+    raise: 0,
+    recoil: 0,
     vy: 0,
     eye: 1.68,
     hp: cfg.mod === 1 ? 200 : 100,
@@ -1002,7 +1127,7 @@ function spawn(a) {
   if (a === player) {
     a.x = -5.6;
     yaw = a.team ? pi : 0;
-    pitch = stance = ads = bob = kick = cool = hurt = 0;
+    pitch = stance = ads = bob = kick = cool = hurt = sprintBlend = flash = 0;
     keys = {};
     ammo = kit()
       .slice(0, 2)
@@ -1011,6 +1136,7 @@ function spawn(a) {
     walk(0);
   } else {
     a.model.visible = true;
+    a.model.pose(0, 0, 0);
     a.model.position.set(a.x, 0, a.z);
   }
 }
@@ -1091,6 +1217,7 @@ function lock() {
   }
 }
 function start() {
+  for (const beam of beams) beam.visible = false;
   active = true;
   finished = paused = false;
   lock();
@@ -1272,7 +1399,7 @@ function tick(dt, t) {
   hurt -= dt;
   if (notice) notice.ttl -= dt;
   feed = feed.filter((f) => (f.ttl -= dt) > 0);
-  for (let m of beams) m.visible = (m.life -= dt) > 0;
+  for (let m of beams) if (m.visible && (m.life -= dt) <= 0) m.visible = false;
   for (let a of actors) {
     if (!active) return;
     if (!a.hp) {
@@ -1573,6 +1700,7 @@ function frame(ms) {
       dt -= step;
     }
   } else if (!active && !finished) lobby(ms * 0.001);
+  if (active && !paused) updateTracers();
   renderer.clear();
   renderer.render(scene, cam);
   if (active && !paused) {
@@ -1585,7 +1713,7 @@ function frame(ms) {
   requestAnimationFrame(frame);
 }
 new GLTFLoader().load(
-  window.embeddedModel || "assets/unit.glb",
+  window.embeddedModel || "assets/unit.glb?v=011",
   (g) => {
     prep(g.scene);
     menu();
